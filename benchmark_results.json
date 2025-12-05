@@ -1,0 +1,36 @@
+{
+  "benchmark_config": {
+    "num_samples": 500,
+    "device": "cuda",
+    "hf_repo": "kishankumar007/multilingual-transliteration-demo",
+    "model1_subfolder": "mt5-multilingual-aksharantar",
+    "model2_subfolder": "mt5-final-ct2"
+  },
+  "model1": {
+    "subfolder": "mt5-multilingual-aksharantar",
+    "latency_ms": 105.46477365493774,
+    "throughput_samples_per_sec": 9.481838962380223,
+    "metrics": {
+      "cer": 36.95548109143131,
+      "wer": 87.4,
+      "char_accuracy": 46.70252572497661
+    }
+  },
+  "model2": {
+    "subfolder": "mt5-final-ct2",
+    "latency_ms": 24.610281944274902,
+    "throughput_samples_per_sec": 40.63342314664665,
+    "metrics": {
+      "cer": 58.01819052178075,
+      "wer": 100.0,
+      "char_accuracy": 5.3097345132743365
+    }
+  },
+  "comparison": {
+    "speed_gain_percent": 76.66492697856117,
+    "throughput_gain_percent": 328.5394774986397,
+    "quality_diff_cer": 21.062709430349443,
+    "quality_diff_wer": 12.599999999999994,
+    "quality_diff_char_accuracy": -41.392791211702274
+  }
+}

@@ -1,0 +1,6 @@
+gradio>=4.0
+ctranslate2
+transformers
+sentencepiece
+huggingface_hub
+torch==2.2.0
