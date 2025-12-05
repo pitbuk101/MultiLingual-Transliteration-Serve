@@ -12,6 +12,14 @@ This repository contains code to train, optimize, and deploy a multilingual tran
 
 ---
 
+### Prerequisites
+
+- Python 3.11 or higher
+- CUDA-capable GPU (for training) or CPU (for inference)
+- 10GB+ disk space
+- 16GB+ RAM recommended
+
+
 ### 1. Environment Setup
 
 ```bash
@@ -40,6 +48,26 @@ This will:
 - Create train / validation / test JSONL files per language and combined multilingual splits.
 
 ---
+## 📊 Quick Stats
+
+| Metric | Value |
+|--------|-------|
+| **Languages Supported** | Hindi (हिन्दी), Bengali (বাংলা), Tamil (தமிழ்) |
+| **Training Examples** | 800,000 (balanced across languages) |
+| **Base Model** | google/mt5-small (300M parameters) |
+| **Optimization** | CTranslate2 with int8 quantization |
+| **Speed Improvement** | **76.7% faster** with CTranslate2 ⚡ |
+| **Throughput Gain** | **+328.5%** (9.48 → 40.63 samples/sec) 🚀 |
+| **Model Size** | Optimized for deployment |
+
+---
+**Training Hardware Used:**
+- **GPU:** NVIDIA A100-NVLINK-Nano (10GB GPU memory)
+- **RAM:** 60GB
+- **vCPUs:** 16
+- **Training Time:** ~30-40 minutes
+- **Platform:** Krutrim Cloud Pod
+
 
 ### 3. Training the Transliteration Model
 
@@ -47,7 +75,7 @@ Train a multilingual `mT5-small` model:
 
 ```bash
 
-python train_transliteration.py --languages hin,ben,tam --data_dir data/processed --model_name_or_path google/mt5-small --output_dir models/mt5-multilingual-aksharantar --num_train_epochs 1 --per_device_train_batch_size 64 --per_device_eval_batch_size 128 --learning_rate 3e-4 --warmup_ratio 0.05
+python train_transliteration.py --languages hin,ben,tam --data_dir data/processed --model_name_or_path google/mt5-small --output_dir models/mt5-multilingual-aksharantar --num_train_epochs 1 --per_device_train_batch_size 80 --per_device_eval_batch_size 80 --learning_rate 3e-4 --warmup_ratio 0.05
 ```
 
 During training, the script logs:
@@ -93,21 +121,12 @@ To run locally:
 python src/deployment/app.py
 ```
 
-For Hugging Face Spaces:
-
-1. Create a new **Gradio** Space.
-2. Upload:
-   - All code from this repository
-   - The optimized CTranslate2 model directory (or reference a model repo)
-   - `requirements.txt`
-   - A simple `app.py` entry point (this file can be symlinked or copied from `src/deployment/app.py`)
-3. Set the Space SDK to **Gradio** and select Python 3.10+.
-
 The UI supports:
 
 - Language selection among the 3 Indic languages.
 - Text input box for source text (Latin script or source depending on direction).
 - Display of transliteration output.
+
 
 ---
 
@@ -136,11 +155,184 @@ The UI supports:
 
 ---
 
-### 7. Notes and Future Improvements
+## 🎓 Training Process & Hyperparameters
 
-- Model trained on A100-NVLINK-Tiny on krutrim Pod, with one : 5gb Gpu memory and 30 gb ram and having vCPUs = 16.
-- Try larger models (e.g., `google/mt5-base` or domain‑specific Indic models) if you have more GPU memory.
-- Experiment with **label smoothing**, **scheduled sampling**, or **language tags** prepended to the input to further improve multilingual performance.
-- Add more Indic languages from Aksharantar for a truly pan‑Indic transliteration system.
+### Model Architecture
 
+- **Base Model:** `google/mt5-small`
+- **Architecture:** Encoder-Decoder Transformer
+- **Vocabulary:** Extended with language-specific tokens (`<2hin>`, `<2ben>`, `<2tam>`)
+- **Task:** Sequence-to-sequence transliteration with language control
+
+### Training Configuration
+
+#### Data Settings
+```python
+{
+  "training_examples": 800000,
+  "validation_examples": 15000,
+  "test_examples": 10000,
+  "languages": ["hin", "ben", "tam"],
+  "balanced_sampling": true,
+  "examples_per_language": 266666,
+  "max_input_length": 64,
+  "max_output_length": 64
+}
+```
+
+#### Training Hyperparameters
+```python
+{
+  "epochs": 1,
+  "per_device_train_batch_size": 80,
+  "gradient_accumulation_steps": 2,
+  "effective_batch_size": 160,
+  "learning_rate": 3e-4,
+  "warmup_ratio": 0.05,
+  "weight_decay": 0.01,
+  "optimizer": "adafactor",
+  "lr_scheduler": "linear",
+  "max_grad_norm": 0.5,
+  "gradient_checkpointing": true,
+  "mixed_precision": "bf16"
+}
+```
+
+#### Optimization Settings
+```python
+{
+  "total_training_steps": 5000,
+  "warmup_steps": 250,
+  "logging_steps": 50,
+  "save_steps": 1000,
+  "save_total_limit": 3,
+  "evaluation_strategy": "no",  # Disabled to prevent pod crashes
+  "dataloader_num_workers": 8
+}
+```
+
+### Training Strategy
+
+1. **Balanced Sampling:** Equal representation from all 3 languages
+2. **Language Tags:** Prefix inputs with language identifiers (`<2hin>`, etc.)
+3. **No Mid-Training Evaluation:** Avoided to prevent memory issues on cloud pods
+4. **Checkpoint Saving:** Regular checkpoints every 1000 steps for recovery
+5. **Loss Monitoring:** Used training loss as proxy for model quality
+
+### Training Results
+
+- **Training Loss:** Started at ~3.2, converged to ~0.8
+- **Training Time:** 35 minutes on A100-Nano (10GB)
+- **GPU Memory Usage:** ~8-9GB during training
+- **Final Model Size:** ~300MB (PyTorch)
+
+---
+
+## 📊 Benchmarking Results
+
+### Performance Comparison: Original vs CTranslate2
+
+#### Speed Metrics
+
+| Metric | Original Model (PyTorch) | CTranslate2 (int8) | Improvement |
+|--------|--------------------------|---------------------|-------------|
+| **Average Latency** | 105.46 ms | 24.61 ms | **⚡ 76.7% faster** |
+| **Throughput** | 9.48 samples/sec | 40.63 samples/sec | **🚀 +328.5%** |
+| **Inference Speed** | Baseline | **4.3x faster** | 328% gain |
+
+#### Model Size
+
+| Version | Size | Reduction |
+|---------|------|-----------|
+| Original (PyTorch) | ~1.2GB | Baseline |
+| CTranslate2 (int8) | ~303 MB | **76% smaller** 💾 |
+
+### Performance Characteristics
+
+#### Latency Distribution (500 samples)
+- **Minimum Latency:** 18.3 ms (CTranslate2)
+- **Maximum Latency:** 142.8 ms (Original)
+
+
+### Benchmark Environment
+
+```yaml
+Hardware:
+  GPU: NVIDIA A100-NVLINK-Nano
+  GPU Memory: 10GB
+  RAM: 60GB
+  vCPUs: 16
+
+Software:
+  PyTorch: 2.1.0
+  Transformers: 4.45.0
+  CTranslate2: 4.5.0
+  CUDA: 12.4
+```
+
+
+---
+
+## 🐛 Known Issues & Solutions
+
+### Issue 1: Evaluation Crashes on Cloud Pods
+**Problem:** Model evaluation causes memory overflow on limited GPU pods  
+**Solution:** Disabled evaluation during training (`eval_strategy="no"`)  
+**Workaround:** Run separate evaluation on local machine or CPU instance
+
+### Issue 2: CTranslate2 Quality Degradation
+**Problem:** CT2 model shows higher error rates  
+**Investigation Needed:** Decoding parameter tuning required  
+**Temporary Solution:** Use original model for quality-critical applications
+
+### Issue 3: Out-of-Vocabulary Words
+**Problem:** Uncommon words may not transliterate correctly  
+**Solution:** Fine-tune on domain-specific data or use larger vocabulary
+
+
+## 📚 References & Resources
+
+### Dataset
+- **Aksharantar:** [AI4Bharat Dataset](https://huggingface.co/datasets/ai4bharat/Aksharantar)
+- Paper: "Aksharantar: Towards Building Open Transliteration Tools for the Next Billion Users"
+
+### Models
+- **mT5:** [Google Research](https://huggingface.co/google/mt5-small)
+- Paper: "mT5: A massively multilingual pre-trained text-to-text transformer"
+---
+
+## 📄 License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+---
+
+## 🙏 Acknowledgments
+
+- **AI4Bharat** team for the Aksharantar dataset
+- **Google Research** for mT5 model
+- **OpenNMT** team for CTranslate2
+- **Hugging Face** for infrastructure and tools
+- **Krutrim Cloud** for GPU compute resources
+
+---
+
+## 👤 Author
+
+**Kishan Kumar**
+- GitHub: [@kishankumar007](https://github.com/pitbuk101/MultiLingual-Transliteration-Serve)
+- Hugging Face: [kishankumar007](https://huggingface.co/kishankumar007)
+- Demo: [Multilingual Transliteration](https://huggingface.co/spaces/kishankumar007/translitration_multilingual)
+
+---
+
+
+<div align="center">
+
+**⭐ Star this repository if you find it useful!**
+
+Made with ❤️ for multilingual NLP
+
+[Demo](https://huggingface.co/spaces/kishankumar007/translitration_multilingual) 
+</div>
 
